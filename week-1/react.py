@@ -2,9 +2,9 @@ import requests
 
 def llm(prompt):
     return requests.post(
-        "http://192.168.96.128:11434/api/generate",
+        "http://localhost:11434/api/generate",
         json={
-            "model": "llama3.2",
+            "model": "mistral",
             "prompt": prompt,
             "stream": False
         },

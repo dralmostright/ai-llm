@@ -40,6 +40,12 @@ class PostgresMemory:
                     priority INTEGER DEFAULT 1,
                     created_at TIMESTAMP DEFAULT NOW()
                 );
+                CREATE TABLE IF NOT EXISTS pmemory (
+                    id SERIAL PRIMARY KEY,
+                    category text not null unique,
+                    priority_current Integer,
+                    created_at TIMESTAMP DEFAULT NOW()
+                );
             """)
             self.conn.commit()
 
@@ -55,10 +61,61 @@ class PostgresMemory:
             )
             self.conn.commit()
 
+    def get_current_priority(self, category):
+        with self.conn.cursor() as cur:
+            cur.execute(
+                "SELECT priority_current FROM pmemory WHERE category = %s",
+                (category,)
+            )
+            row = cur.fetchone()
+            return row[0] if row else 1
+
+    def update_priority(self, category):
+        with self.conn.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO pmemory (category, priority_current)
+                VALUES (%s, 1)
+                ON CONFLICT (category)
+                DO UPDATE SET priority_current = pmemory.priority_current + 1
+                RETURNING priority_current
+                """,
+                (category,)
+            )
+            row = cur.fetchone()
+            self.conn.commit()
+            return row[0]
+
     def search_memory(self, query, top_k=3):
         query_embedding = get_embedding(query)
+
+        q = query.lower()
+        category = None
+
+        if q.startswith("like"):
+            category = "preference"
+        elif q.startswith("task") or q.startswith("todo"):
+            category = "task"
+        elif q.startswith("note"):
+            category = "note"
+        elif q.startswith("fact"):
+            category = "fact"
+
+
+        if category is None:
+            return []
+
         with self.conn.cursor() as cur:
-            cur.execute("SELECT content, memory_type, embedding, priority FROM memory")
+            cur.execute(
+                """
+                SELECT content, memory_type, embedding, priority
+                FROM memory
+                WHERE memory_type = %s
+                ORDER BY priority DESC
+                LIMIT %s
+                """,
+                (category, top_k)
+            )
             rows = cur.fetchall()
 
         scored = []
@@ -113,7 +170,6 @@ def generate_response_via_api(user_input, memories):
     except ValueError as e:
         print("Error parsing API response:", e)
         return "Sorry, there was a problem reading the response."
-
 # ---------------- Personal Assistant Agent ----------------
 class PersonalAssistantAgent:
     def __init__(self):
@@ -125,13 +181,20 @@ class PersonalAssistantAgent:
             return None  # don't store questions
 
         if text.startswith("i like"):
-            self.memory.add_memory(user_input, "preference", priority=3)
+            priority=self.memory.update_priority("preference")
+            self.memory.add_memory(user_input, "preference", priority=priority)
             return "Preference saved."
         if text.startswith("task") or text.startswith("todo"):
-            self.memory.add_memory(user_input, "task", priority=2)
+            priority=self.memory.update_priority("task")
+            self.memory.add_memory(user_input, "task", priority=priority)
             return "Task saved."
         if text.startswith("note"):
-            self.memory.add_memory(user_input, "note", priority=1)
+            priority=self.memory.update_priority("note")
+            self.memory.add_memory(user_input, "note", priority=priority)
+            return "Note saved."
+        if text.startswith("fact"):
+            priority=self.memory.update_priority("fact")
+            self.memory.add_memory(user_input, "fact", priority=priority)            
             return "Note saved."
         return None
 

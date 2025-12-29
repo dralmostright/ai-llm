@@ -144,6 +144,9 @@ ENV/
 env.bak/
 venv.bak/
 
+# local models
+ollama/
+
 # Spyder project settings
 .spyderproject
 .spyproject
